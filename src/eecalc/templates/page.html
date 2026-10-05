@@ -117,7 +117,7 @@
       <div class="field"><label for="div-rtot">Total R1&#8202;+&#8202;R2 (&Omega;, optional)</label><input id="div-rtot" inputmode="decimal" placeholder="e.g. 100k"></div>
       <div class="field"><label for="div-iload">Load current at midpoint (A, optional)</label><input id="div-iload" inputmode="decimal" placeholder="e.g. 50u"></div>
           <div class="field"><label for="div-series">E-series</label>
-        <select id="div-series" data-mirror="series"><option value="E12">E12 (10 %)</option><option value="E24">E24 (5 %)</option><option value="E96" selected>E96 (1 %)</option></select>
+        <select id="div-series" data-mirror="series"><option value="E12">E12 (10 %)</option><option value="E24">E24 (5 %)</option><option value="E48">E48</option><option value="E96" selected>E96 (1 %)</option><option value="E192">E192</option></select>
       </div>
     </div>
     <svg class="schem" width="210" height="235" viewBox="0 0 210 235" role="img" aria-label="Resistor divider: R1 from Vin to the midpoint, R2 from the midpoint to ground, optional load current out of the midpoint">
@@ -187,7 +187,7 @@
       <div class="field"><label for="led-if">LED I<sub>f</sub> (A)</label><input id="led-if" inputmode="decimal" placeholder="e.g. 10m"></div>
       <div class="field"><label for="led-r">Series R (&Omega;)</label><input id="led-r" inputmode="decimal" placeholder="solved, or enter"></div>
           <div class="field"><label for="led-series">E-series</label>
-        <select id="led-series" data-mirror="series"><option value="E12">E12 (10 %)</option><option value="E24">E24 (5 %)</option><option value="E96" selected>E96 (1 %)</option></select>
+        <select id="led-series" data-mirror="series"><option value="E12">E12 (10 %)</option><option value="E24">E24 (5 %)</option><option value="E48">E48</option><option value="E96" selected>E96 (1 %)</option><option value="E192">E192</option></select>
       </div>
     </div>
     <!-- viewBox trimmed to the drawing: content runs x 8 to 204, so a 250-wide box
@@ -216,6 +216,22 @@
     </div>
     <dl class="results" id="led-out"></dl>
     <button class="reset" data-reset="led">Reset</button>
+  </div>
+
+<div class="card">
+    <h3>Nearest standard value</h3>
+    <div class="cardrow">
+    <div class="fields">
+      <div class="field"><label for="nv-r">Target resistance (&Omega;)</label><input id="nv-r" inputmode="decimal" placeholder="e.g. 9k81"></div>
+          <div class="field"><label for="nv-series">E-series</label>
+        <select id="nv-series" data-mirror="series"><option value="E12">E12 (10 %)</option><option value="E24">E24 (5 %)</option><option value="E48">E48</option><option value="E96" selected>E96 (1 %)</option><option value="E192">E192</option></select>
+      </div>
+    </div>
+    <div class="diagram" id="nv-diagram"></div>
+    </div>
+    <dl class="results" id="nv-out"></dl>
+    <p class="note">The two nearest values are the pair either side of the target &mdash; on a sorted ladder nothing outside that pair can be closer. The error is the part relative to what you asked for, so a negative figure means the part is low. It applies to capacitors and inductors as readily as to resistors; only the unit differs. <b>Explain</b> has where the series come from, why E12 and E24 carry rounding quirks that E48 upwards do not, and what to do when nothing is close enough.</p>
+    <button class="reset" data-reset="nv">Reset</button>
   </div>
 
 
@@ -427,7 +443,7 @@
       <div class="field"><label for="pad-zin">Source Z<sub>in</sub> (&Omega;)</label><input id="pad-zin" inputmode="decimal" placeholder="50"></div>
       <div class="field"><label for="pad-zout">Load Z<sub>out</sub> (&Omega;)</label><input id="pad-zout" inputmode="decimal" placeholder="50"></div>
           <div class="field"><label for="pad-series">E-series (value grid)</label>
-        <select id="pad-series" data-mirror="series"><option value="E12">E12 (10 %)</option><option value="E24">E24 (5 %)</option><option value="E96" selected>E96 (1 %)</option></select>
+        <select id="pad-series" data-mirror="series"><option value="E12">E12 (10 %)</option><option value="E24">E24 (5 %)</option><option value="E48">E48</option><option value="E96" selected>E96 (1 %)</option><option value="E192">E192</option></select>
       </div>
       <div class="field"><label for="pad-tol">Resistor tolerance (%)</label><input id="pad-tol" inputmode="decimal" placeholder="1"></div>
       <div class="field"><label for="pad-p">Input power (W, optional)</label><input id="pad-p" inputmode="decimal" placeholder="e.g. 100m"></div>

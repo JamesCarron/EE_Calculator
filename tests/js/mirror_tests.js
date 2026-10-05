@@ -5,7 +5,7 @@ console.log("\n== the shared controls exist on their cards ==");
 ["tw-oz","fu-oz","z-oz","ee-oz","dp-oz"].forEach(id=>eq(id+" present", hasField(id), true));
 ["tw-dt","via-dt"].forEach(id=>eq(id+" present", hasField(id), true));
 ["tw-ta","fu-ta","th-ta"].forEach(id=>eq(id+" present", hasField(id), true));
-["div-series","led-series","pad-series"].forEach(id=>eq(id+" present", hasField(id), true));
+["div-series","led-series","pad-series","nv-series"].forEach(id=>eq(id+" present", hasField(id), true));
 eq("old strip ids gone", hasField("g-oz")||hasField("g-dt")||hasField("g-ta")||hasField("g-series"), false);
 
 console.log("\n== accessors read the shared value ==");

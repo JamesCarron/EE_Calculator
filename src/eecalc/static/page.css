@@ -60,6 +60,11 @@
   /* one fixed-width cell per value, so a low/nominal/high row lines up
      with the row under it instead of drifting with the number widths */
   .results .c3 { display: inline-block; min-width: 5.2em; text-align: right; }
+  /* the error cell beside a value. Left-aligned and padded off the value: a
+     leading space inside an inline-block is collapsed away, so the two cells
+     butted together as "9.76 kOhm(-0.51 %)" with the space present in the
+     markup and invisible on the page. */
+  .results .cerr { display: inline-block; min-width: 5.6em; text-align: left; padding-left: 0.9em; }
   .results .cs { display: inline-block; width: 1.5em; text-align: center; }
   /* the nominal / worst-build column captions over a two-column power row */
   .results dd.colhead { color: var(--a-ink-secondary); font-size: 0.85em; letter-spacing: 0.02em; }

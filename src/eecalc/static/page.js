@@ -186,7 +186,19 @@ const E96 = [1.00,1.02,1.05,1.07,1.10,1.13,1.15,1.18,1.21,1.24,1.27,1.30,1.33,1.
              3.65,3.74,3.83,3.92,4.02,4.12,4.22,4.32,4.42,4.53,4.64,4.75,4.87,4.99,5.11,5.23,5.36,5.49,
              5.62,5.76,5.90,6.04,6.19,6.34,6.49,6.65,6.81,6.98,7.15,7.32,7.50,7.68,7.87,8.06,8.25,8.45,
              8.66,8.87,9.09,9.31,9.53,9.76];
-const SERIES = { E12: E12, E24: E24, E96: E96 };
+/* E48 is every other E96 value and E192 is the IEC 60063 definition,
+   10^(n/192) to three significant figures. Both are derived rather than typed:
+   a hand-copied 192-entry table produces plausible wrong values that no unit
+   test catches, which is the failure the project's transcription rule exists
+   to avoid. The generator is checked in the tests against the E96 table above,
+   whose 96 entries it has to reproduce exactly at its even indices. */
+const E48 = E96.filter(function (_, i) { return i % 2 === 0; });
+const E192 = (function () {
+  const out = [];
+  for (let n = 0; n < 192; n++) out.push(Math.round(Math.pow(10, n / 192) * 100) / 100);
+  return out;
+})();
+const SERIES = { E12: E12, E24: E24, E48: E48, E96: E96, E192: E192 };
 
 /* Decade-scaled series values. toPrecision(3) clears float noise without
    destroying small decades — the base values carry at most 3 significant
@@ -204,6 +216,117 @@ function snap(sorted, x) {
   while (lo < hi) { const mid = (lo + hi) >> 1; if (sorted[mid] < x) lo = mid + 1; else hi = mid; }
   if (lo > 0 && Math.abs(sorted[lo - 1] - x) <= Math.abs(sorted[lo] - x)) lo--;
   return sorted[lo];
+}
+
+/* ---------- nearest standard value ---------- */
+
+/* The two values of a series that bracket x. On a sorted grid these are also
+   the two nearest values to x, so "the two nearest" has only one meaning.
+   Returns the neighbours either side when x is itself a series value, since
+   then the interesting question is what else is near. */
+function nearestPair(sorted, x) {
+  let lo = 0, hi = sorted.length - 1;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (sorted[mid] < x) lo = mid + 1; else hi = mid; }
+  /* lo is now the first entry at or above x */
+  const exact = Math.abs(sorted[lo] - x) <= Math.abs(x) * 1e-9;
+  if (exact) {
+    return { exact: sorted[lo],
+             below: lo > 0 ? sorted[lo - 1] : null,
+             above: lo < sorted.length - 1 ? sorted[lo + 1] : null };
+  }
+  return { exact: null,
+           below: lo > 0 ? sorted[lo - 1] : null,
+           above: sorted[lo] >= x ? sorted[lo] : null };
+}
+
+/* A number line through the two neighbours, logarithmic because the series is.
+
+   The window is a fixed fraction of the step either side, so the two values
+   always land at the same two places on the line whatever the series. That is
+   deliberate: what the picture is for is where the target sits BETWEEN them -
+   hard against one, or halfway - and a window scaled to the decade instead
+   would put the E192 pair six pixels apart with their labels on top of each
+   other, while telling the reader nothing they cannot read off the rows. */
+function drawNearest(target, below, above, series) {
+  const W = 360, H = 92, ML = 30, MR = 30, Y = 52;
+  const b = below || target, a = above || target;
+  const pad = Math.pow(a / b, 0.6) || 1.3;
+  const lo = b / pad, hi = a * pad;
+  const span = Math.log(hi / lo);
+  const x = function (v) {
+    return ML + (span > 0 ? Math.log(v / lo) / span : 0.5) * (W - ML - MR);
+  };
+  const g = ['<svg class="schem" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + " " + H
+    + '" role="img" aria-label="Logarithmic number line showing where the target falls between the '
+    + "two nearest " + series + ' values">'];
+  g.push('<path class="wire" d="M' + ML + " " + Y + " H" + (W - MR) + '"/>');
+  const mark = function (v, label, dy, cls) {
+    const px = x(v).toFixed(1);
+    g.push('<path class="' + cls + '" d="M' + px + " " + (Y - 11) + " V" + (Y + 11) + '"/>');
+    g.push('<text x="' + px + '" y="' + (Y + dy) + '" text-anchor="middle">' + label + "</text>");
+  };
+  mark(b, fmt(b, "\u03a9"), 28, "wire");
+  mark(a, fmt(a, "\u03a9"), 28, "wire");
+  /* "wire opt", not "opt" alone: .opt only sets the dash pattern, and a path
+     with no stroke rule of its own draws nothing at all - the target tick was
+     invisible on the page while passing every geometry check */
+  mark(target, "target", -18, "wire opt");
+  g.push("</svg>");
+  document.getElementById("nv-diagram").innerHTML = g.join("")
+    + '<p class="key">Logarithmic. The two neighbours sit at fixed points, so what the line shows '
+    + "is where the target falls between them.</p>";
+}
+
+function calcNearest() {
+  const target = val("nv-r");
+  const series = gSeries();
+  if (!isFinite(target) || target <= 0) {
+    document.getElementById("nv-diagram").innerHTML = "";
+    render("nv-out", isFinite(target)
+      ? [["", "Resistance must be greater than zero.", "err"]] : []);
+    return;
+  }
+  const all = seriesValues(series, -3, 10);
+  if (target < all[0] || target > all[all.length - 1]) {
+    document.getElementById("nv-diagram").innerHTML = "";
+    render("nv-out", [["", "Outside the decades this card carries, "
+      + fmt(all[0], "Ω") + " to " + fmt(all[all.length - 1], "Ω") + ".", "err"]]);
+    return;
+  }
+  const p = nearestPair(all, target);
+  const R = function (v) { return fmt(v, "Ω"); };
+  /* the error is the part relative to what was asked for: fit this value and
+     this is how far out you are, which is the sign the reader needs */
+  const err = function (v) { return (v - target) / target * 100; };
+  const cell = function (v) {
+    const e = err(v);
+    /* the no-break space is doing real work: Copy results emits the row with
+       the tags stripped, and an ordinary space at the start of the cell is
+       collapsed away by the inline-block, so the value ran straight into the
+       bracket both on the page and on the clipboard. The cell's own padding
+       handles the gap on screen; this handles it in the text. */
+    return '<span class="c3">' + R(v) + '</span><span class="cerr">\u00a0('
+      + (e >= 0 ? "+" : "\u2212") + Math.abs(e).toFixed(2) + " %)</span>";
+  };
+  const rows = [];
+  if (p.exact !== null) {
+    rows.push(["Exact", R(p.exact) + " is an " + series + " value"]);
+    rows.push(["Nearest either side", "", "grp"]);
+    if (p.below) rows.push(["Below", cell(p.below)]);
+    if (p.above) rows.push(["Above", cell(p.above)]);
+  } else {
+    rows.push(["Two nearest " + series + " values", "", "grp"]);
+    rows.push(["Below", cell(p.below)]);
+    rows.push(["Above", cell(p.above)]);
+    const closer = Math.abs(err(p.below)) <= Math.abs(err(p.above)) ? p.below : p.above;
+    const ce = err(closer);
+    rows.push(["Closest", R(closer) + ", " + Math.abs(ce).toFixed(2) + " % "
+      + (ce >= 0 ? "high" : "low")]);
+    rows.push(["Step across the target", (p.above / p.below * 100 - 100).toFixed(2)
+      + " %, which is what " + series + " costs you here"]);
+  }
+  render("nv-out", rows);
+  drawNearest(target, p.below || p.exact, p.above || p.exact, series);
 }
 
 /* ---------- Ohm's law ---------- */
@@ -3803,6 +3926,10 @@ const HELP = {
     "title": "Divider solver and ratio error",
     "body": "<p>Unloaded, the midpoint sits at</p><span class=\"eq\">V<sub>out</sub> = V<sub>in</sub> · R2 / (R1 + R2)</span><p>Draw a current I<sub>L</sub> out of that midpoint and the node equation becomes</p><span class=\"eq\">(V<sub>in</sub> − V<sub>out</sub>) / R1 = V<sub>out</sub> / R2 + I<sub>L</sub></span><p>which the card solves for whichever quantity you left out. Give it any three of V<sub>in</sub>, V<sub>out</sub>, R1 and R2 and it finds the fourth; give it only the two voltages and it searches E-series pairs, optionally against a total resistance you specify.</p><p><b>Source impedance.</b> Looking back into the midpoint you see R1 ∥ R2. That is what the next stage loads, and it is what sets how much a load current disturbs the output. It also forms a pole with any capacitance hanging on the node, which is how a feedback divider ends up slowing a regulator's loop.</p><p><b>The usual rule of thumb</b> is to make the divider's own bleed current at least ten times the load current, which keeps the loading error under about 10 %. You do not need the rule here, because the card accounts for the load exactly — but you still need it when someone hands you a divider and asks whether it is sane.</p><p><b>The trade.</b> High resistances waste less power but pick up more noise and are more affected by input bias current and by leakage across a dirty board. Low resistances are quiet but burn current continuously — on a battery product a 10 kΩ divider across the pack is a real part of the standby budget.</p><p><b>The tolerance fold.</b> The section below the results answers a different question about the same two resistors: not what ratio they produce, but how far that ratio moves once real parts, a temperature range and a few years are allowed for. It reads R1, R2 and V<sub>in</sub> from the solver above, so a pair the search chose is costed without being retyped.</p><p>A divider does not care what its resistors are, only about their ratio:</p><span class=\"eq\">k = R2 / (R1 + R2)</span><p>Differentiating with respect to each leg gives the sensitivities</p><span class=\"eq\">∂k/k ÷ ∂R2/R2 = (1 − k) &nbsp;&nbsp; ∂k/k ÷ ∂R1/R1 = −(1 − k)</span><p>which is the whole point of the card: they are <b>equal and opposite</b>. A change common to both legs cancels exactly. Only the <i>difference</i> between them shows up at the output.</p><p>That is why matched parts beat tight parts. Two 1 % resistors from the same thin-film array, tracking to 5 ppm/°C, give a far better divider than two individually-trimmed 0.1 % parts with 100 ppm/°C coefficients that drift apart. If you only remember one thing from this card, remember to specify <i>tracking</i> TCR for a divider, not absolute TCR.</p><p><b>The card combines the contributions in quadrature</b>, treating them as independent random variables, which is the realistic spread across a production run. It assumes they are uncorrelated — for two resistors in one array the TCRs track each other and the real answer is better still. The conservative alternative is a linear sum of every term at its limit; this tool does not report one, so if you need a guaranteed bound rather than a distribution, add the contributions by hand. A manufacturer’s own stability notes generally do exactly that.</p><p><b>Reading the fold.</b> R1, R2 and both voltages come from the solver above, so a pair the E-series search chose is costed without being retyped. Every blank field computes at its placeholder value, open or closed. The two temperature effects switch independently because they come from different places: the resistor figure is a choice of part you have not made yet, the reference figure is a property of a regulator you already picked. Resistor drift starts off, so the first answer is the tolerance-only one.</p><p><b>Datasheets quote a reference two ways.</b> Either a tempco in ppm/°C, which is the field here, or a single feedback-voltage tolerance already taken over the whole temperature range. For the second kind, put that figure in the tolerance box and switch reference drift off — leave both on and it is counted twice.</p><p><b>What the distribution assumes.</b> That a ±tolerance is a 3 σ bound, which is why that is an input rather than a constant. No resistor maker states a sigma, a distribution shape or a Cpk; the convention comes from tolerance-stack and simulator tooling, imposed by users of components rather than by the people who make them. Vishay’s own stability note defines tolerance as a deviation of a <i>fresh</i> part, combines parameters <i>additively</i> rather than in quadrature, and screens parts to the limit. So the ±tolerance is a real, attainable bound and nothing ships outside it; only the spread <i>within</i> it is modelled. If a supplier quotes a Cpk the true sigma is tighter and every figure is conservative. The chart is capped at 3 σ and names nothing beyond it.</p><p>Note the (1 − k) factor: a divider close to unity (k → 1, R1 → 0) is insensitive to both legs, and a heavy divider (k small) passes nearly the full component error through.</p><p><b>As a regulator feedback network.</b> Read V<sub>in</sub> as the regulator's output and V<sub>out</sub> as the feedback pin, and the divider is running backwards:</p><span class=\"eq\">V<sub>out(reg)</sub> = V<sub>fb</sub> · (R1 + R2) / R2 = V<sub>fb</sub> / k</span><p>The reference tolerance therefore lands on the output one for one, and adds to the ratio error rather than being divided down by anything. That makes it the term that usually decides the answer: a 1 % reference puts a 1 % floor under the output however good the divider is, so specifying 0.1 % resistors against a 2 % reference buys nothing at all. The card names whichever term dominates, because that is the one worth spending money on.</p><p><b>Two things this does not cover.</b> Feedback-pin input bias current flowing in the divider shifts the output, which is why regulator datasheets specify a maximum divider impedance — keep the bleed current well above the bias current, typically 100 times. And line and load regulation, which are the regulator's own terms rather than the divider's, sit on top of everything computed here.</p>"
   },
+  "nv": {
+    "title": "Nearest standard value",
+    "body": "<p>The E-series are a geometric ladder, not a list of round numbers. A series of n values per decade is defined by</p><span class=\"eq\">value<sub>k</sub> = 10<sup>k/n</sup>, &nbsp; k = 0 \u2026 n\u22121</span><p>to three significant figures for E48, E96 and E192, and to two for E12 and E24. Because the ladder is geometric the <i>fractional</i> step is constant, so a series is as coarse at 10 \u03a9 as at 1 M\u03a9 \u2014 about 21.2 % for E12, 10.1 % for E24, 4.9 % for E48, 2.4 % for E96 and 1.2 % for E192. Half a step is the worst you can be from a target, which is 1.2 % for E96 and 5.0 % for E24 on the ideal ladder.</p><p><b>The two nearest values are always the pair that brackets the target.</b> On a sorted ladder nothing outside that pair can be closer, so there is no case where the two closest values sit on the same side.</p><p><b>E12 and E24 are not the ladder rounded off, and their steps are uneven.</b> Against 10<sup>k/n</sup> to two significant figures, 5 of E12's 12 values and 8 of E24's 24 differ, and they all sit in the same stretch: E24 lists 2.7, 3.0, 3.3, 3.6, 3.9, 4.3 and 4.7 where the ladder gives 2.6, 2.9, 3.2, 3.5, 3.8, 4.2 and 4.6, each nudged up by 2 to 4 %. The two series predate the standard and were tidied into familiar numbers. The practical consequence is that the half-step figure above is optimistic for them \u2014 E24's largest gap is 2.4 to 2.7, a 12.5 % jump, so the real worst case is <b>7.4 %</b> rather than 5 %, and E12's is 11.8 % rather than 10.6 %. From E48 on, the three-significant-figure rounding of 10<sup>k/n</sup> is followed exactly with no exceptions, the steps are even, and E96's worst case is 1.5 %. That exactness is why this card generates E192 rather than storing 192 transcribed numbers.</p><p><b>The series is not the tolerance.</b> E96 is conventionally stocked as 1 % parts and E24 as 5 %, but the two are independent: 0.1 % parts are made on the E96 grid, and the step between values is what limits how close you can get to a target, while the tolerance is how far the part you receive sits from its own marking. Both matter and they add.</p><p><b>When no single value is close enough</b>, two in series or parallel will almost always do better than moving to a finer series, and will usually be cheaper and more available than an E192 part. Two E24 resistors in series reach any value to well under 1 %. The cost is board area, a second part number, and the two tolerances adding.</p>"
+  },
   "led": {
     "title": "LED series resistor",
     "body": "<p>The resistor takes whatever the supply has left after the LED's forward drop, at the current you want:</p><span class=\"eq\">R = (V<sub>supply</sub> − V<sub>f</sub>) / I<sub>f</sub> &nbsp;&nbsp; P<sub>R</sub> = (V<sub>supply</sub> − V<sub>f</sub>) · I<sub>f</sub></span><p><b>Why this only sets the current approximately.</b> V<sub>f</sub> is not a constant. It varies part to part, it falls about 2 mV/°C as the die warms, and it rises with current. Differentiating the expression above gives the sensitivity:</p><span class=\"eq\">ΔI/I = −ΔV<sub>f</sub> / (V<sub>supply</sub> − V<sub>f</sub>)</span><p>So the headroom across the resistor is what buys you regulation. Driving a 3.2 V white LED from 3.3 V leaves 0.1 V, and a 100 mV shift in V<sub>f</sub> then swings the current by 100 %. From 12 V the same shift costs about 1 %. If the headroom has to be small, use a current-source driver rather than a resistor.</p><p><b>Do not parallel LEDs on one resistor.</b> The lowest-V<sub>f</sub> device takes most of the current, heats, drops further, and takes more still. One resistor per LED, or one driver channel per string.</p>"
@@ -4991,6 +5118,7 @@ const CALCS = {
                                      "div-vintol","div-vfbtol","div-vfbtc","div-rtemp","div-reg","div-regtemp"] },
   sp:  { calc: calcSP, inputs: ["sp-list","sp-type","sp-v"] },
   led: { calc: calcLED, inputs: ["led-vs","led-vf","led-if","led-r","led-series"] },
+  nv: { calc: calcNearest, inputs: ["nv-r","nv-series"] },
   ec:  { calc: calcTolerance, inputs: ["ec-type","ec-val","ec-diel","ec-code","ec-tol","ec-tc","ec-tmin","ec-tmax","ec-tnom","ec-age","ec-life","ec-bias","ec-hyst"] },
   flt: { calc: calcFilter, inputs: ["flt-type","flt-resp","flt-order","flt-r","flt-c","flt-l","flt-f"] },
   re:  { calc: calcReact, inputs: ["re-f","re-c","re-l","re-esl","re-esr","re-n","re-epc","re-dcr"] },
