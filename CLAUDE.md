@@ -88,7 +88,7 @@ Each card names its model and its validity window, and refuses geometry outside 
 
 Plans, specs, research and task summaries — including the Saturn/KiCad/3roam feature-comparison research and `Refactor_Plan.md` — live in `docs/private/` rather than in the repo. It is a gitignored directory junction to a private context folder held outside the checkout, so it is never part of a clone; the target path and the reasoning are in the maintainer's own notes, deliberately not recorded here.
 
-The tests live in `tests/`, not in `Tools\claude\scratch\` where they started. Suites are named after what they test, never after the sprint that produced them: the four `s2` to `s5` suites became `thermal_rf`, `passives_conversions`, `impedance` and `trace_width` on 2026-09-17. They are this project's tests rather than general-purpose analysis scripts, so they belong with the project; the scratch folder keeps only what is genuinely reusable elsewhere.
+The tests live in `tests/`, not in `%CLAUDE_TOOLS%\scratch\` where they started. Suites are named after what they test, never after the sprint that produced them: the four `s2` to `s5` suites became `thermal_rf`, `passives_conversions`, `impedance` and `trace_width` on 2026-09-17. They are this project's tests rather than general-purpose analysis scripts, so they belong with the project; the scratch folder keeps only what is genuinely reusable elsewhere.
 
 ## Testing
 
