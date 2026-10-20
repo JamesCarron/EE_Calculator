@@ -139,6 +139,11 @@
   .cardfoot .explain { margin-left: auto; }
   dialog.help { width: min(46rem, calc(100% - 2rem)); padding: 0; color: var(--a-ink); background: var(--a-bg-panel); border: var(--a-border) solid var(--a-line); border-radius: var(--a-radius-sm); }
   dialog.help::backdrop { background: rgb(0 0 0 / .45); }
+  /* the only links in the page are the further-reading pointers at the foot of
+     an Explain dialog; they go to a sibling file in docs/ and so still work
+     with the page opened straight off the filesystem */
+  dialog.help a { color: var(--a-link); }
+  dialog.help p.more { margin-top: 1.1rem; padding-top: .8rem; border-top: var(--a-border) solid var(--a-line); font-size: var(--a-text-sm); }
   .help-head { display: flex; align-items: baseline; gap: 1rem; padding: 1rem 1.2rem .7rem; border-bottom: var(--a-border) solid var(--a-line); }
   .help-head h3 { margin: 0; flex: 1 1 auto; font-size: var(--a-text-h3); }
   .help-head button { font: inherit; font-size: var(--a-text-xs); color: var(--a-link); background: none; border: none; cursor: pointer; padding: 0; }
