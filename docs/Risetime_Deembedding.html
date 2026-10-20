@@ -701,7 +701,9 @@ the textbooks give and the one Rigol&rsquo;s own specification implies.</p>
 
 <p>Searching the minimum-phase shapes &mdash; two-pole sections over a range of Q, with and without
 further poles and with a causal sqrt(<i>f</i>) loss term &mdash; for those giving 4.0 to
-4.6&nbsp;% overshoot and no more than 1&nbsp;% preshoot leaves a narrow band of constants:</p>
+4.6&nbsp;% overshoot and no more than 1&nbsp;% preshoot leaves sixty-five candidates. Their constants are
+reported below as a distribution rather than as a range, for a reason that the rest of this section
+is largely about.</p>
 
 <div class="a-table-wrap">
 <table>
@@ -709,27 +711,42 @@ further poles and with a causal sqrt(<i>f</i>) loss term &mdash; for those givin
 <tbody>
 <tr><td>Step alone, shape unknown</td><td class="num">0.34 &ndash; 0.49</td><td class="num">206 &ndash; 295 MHz</td><td class="num">219 &ndash; 313 MHz</td></tr>
 <tr><td>+ overshoot 4.3 %</td><td class="num">0.34 &ndash; 0.39</td><td class="num">206 &ndash; 235 MHz</td><td class="num">219 &ndash; 249 MHz</td></tr>
-<tr><td><b>+ preshoot 0.3 %</b></td><td class="num"><b>0.341 &ndash; 0.381</b></td><td class="num"><b>207 &ndash; 231 MHz</b></td><td class="num"><b>220 &ndash; 245 MHz</b></td></tr>
+<tr><td>+ preshoot 0.3 %, full span</td><td class="num">0.341 &ndash; 0.393</td><td class="num">207 &ndash; 238 MHz</td><td class="num">220 &ndash; 253 MHz</td></tr>
+<tr><td><b>+ preshoot, middle half</b></td><td class="num"><b>0.346 &ndash; 0.356</b></td><td class="num"><b>210 &ndash; 216 MHz</b></td><td class="num"><b>223 &ndash; 229 MHz</b></td></tr>
+<tr><td>median</td><td class="num">0.3494</td><td class="num">212 MHz</td><td class="num">225 MHz</td></tr>
 </tbody>
 </table>
 </div>
 
-<p>So the &minus;3&nbsp;dB bandwidth of this unit is <b>207 to 245&nbsp;MHz</b>, and the
-250&nbsp;MHz on the box sits just above the top of that range. That is close enough that the
-measurement does not convict the instrument &mdash; but it does not confirm it either, and every
-shape consistent with the observed aberrations puts it at or below specification rather than
-above.</p>
+<p><b>The median constant is 0.3494</b> &mdash; the textbook 0.35, to three decimal places, arrived
+at from the aberrations rather than assumed. That is a pleasing result and a slightly awkward one:
+it is the constant Rigol themselves used, which means their arithmetic was right and only the
+bandwidth they applied it to was optimistic.</p>
+
+<p>The middle half of the admissible shapes puts the instrument at <b>210 to 229&nbsp;MHz</b>. The
+full span reaches 253&nbsp;MHz, so the 250&nbsp;MHz specification is not excluded &mdash; but it is
+reachable only in one corner of the searched family, a heavily peaked Q&nbsp;&asymp;&nbsp;1.3
+section tamed by an early pole, and nothing else about the measurement suggests a front end built
+that way.</p>
 
 <div class="a-note a-note-warning">
-<p class="a-note-title">A correction, because it is instructive</p>
-<p>An earlier version of this section put the bound at 207 to 310&nbsp;MHz, on the grounds that a
-loss-dominated rolloff has no overshoot and a constant near 0.49. That was wrong twice over. A
-response with <i>zero</i> overshoot is not consistent with a measurement of 4.3&nbsp;%, so it
-should never have been admitted to the compatible set &mdash; the bound was widened by a shape the
-data already excluded. And that loss model was computed without its phase; made causal, as physics
-requires, a pure sqrt(<i>f</i>) loss gives a constant near 0.9 and is not a plausible standalone
-model of a bandwidth-limited front end at all. The lesson is the obvious one: admit a shape to the
-candidate set only if it reproduces <i>every</i> measurement, not just the one being discussed.</p>
+<p class="a-note-title">Three corrections to this bound, and what they are actually teaching</p>
+<p>This figure has now been wrong twice in public. First it was given as a flat either-or, on the
+claim that no third option existed. Then the bound was widened to 207&ndash;310&nbsp;MHz by
+admitting a loss-dominated rolloff that has <i>zero</i> overshoot &mdash; a shape the 4.3&nbsp;%
+measurement already excluded, and one computed without its phase at that; made causal, as physics
+requires, a pure sqrt(<i>f</i>) loss gives a constant near 0.9 and is no model of a
+bandwidth-limited front end. Then it was given as 207&ndash;245&nbsp;MHz, from a search grid too
+coarse to contain the shape that actually sets the upper end.</p>
+<p>The first two were ordinary mistakes. The third is the instructive one, because nothing was
+wrong with the method &mdash; only with the sampling. <b>The extremes of a search over a sampled
+family are an artefact of the sampling, not a property of the data</b>, and refining the grid moved
+them again. The median and the interquartile range are stable under refinement where the minimum
+and maximum are not, which is why they are what the table now leads with.</p>
+<p>One caveat survives all of this and cannot be computed away: the search covers two-pole sections
+with optional further poles, a second biquad, or a causal skin-effect loss. A front end built some
+other way is not in the set. This bounds the shapes that were tried, not every shape that
+exists.</p>
 </div>
 
 <p>What now dominates the remaining spread is not the shape but the <b>97&nbsp;ps disagreement
@@ -917,7 +934,9 @@ used in section 7.</li>
 rise-time measurements implying nearer 0.45 on unlocked units.</li>
 <li><b>Computed here.</b> <code>scripts/risetime_models.py</code> &mdash; all constants in section 3
 and every figure in section 4, validated against the three closed forms and against the exactness of
-the all-Gaussian case.</li>
+the all-Gaussian case. <code>scripts/minphase_sweep.py</code> &mdash; the shape search behind the
+DHO924S distribution, which takes the measured rise time, overshoot and preshoot of any instrument
+and returns the constants consistent with them.</li>
 </ul>
 
 <h2>What is not established</h2>
@@ -930,10 +949,11 @@ vendor.</li>
 hence the computation in section 4.</li>
 <li>Whether noise inflates or deflates a measured rise time, and the size of any sin(x)/x
 interpolation bias.</li>
-<li>The Rigol DHO924S&rsquo;s bandwidth to better than 207&ndash;245&nbsp;MHz. The edge,
-overshoot and preshoot together pin the response family and the constant, but the 97&nbsp;ps
-disagreement between the two edges sets the remaining spread. A frequency sweep, or an FFT of the
-pulser&rsquo;s harmonic comb, would settle it.</li>
+<li>The Rigol DHO924S&rsquo;s bandwidth more precisely than 210&ndash;229&nbsp;MHz for the
+middle half of admissible shapes, 207&ndash;253&nbsp;MHz in full. The edge, overshoot and preshoot
+together pin the response family and the constant; what remains is the 97&nbsp;ps disagreement
+between the two edges and the limits of the shape search itself. A frequency sweep, or an FFT of
+the pulser&rsquo;s harmonic comb, would settle it.</li>
 <li>Why the measured rise and fall of the same signal differ by 6&nbsp;%. The source&rsquo;s
 asymmetric overshoot and undershoot are the likeliest explanation, but this was not confirmed.</li>
 </ul>
