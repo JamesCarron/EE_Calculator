@@ -1532,6 +1532,7 @@ td.a-num, th.a-num { text-align: right; font-variant-numeric: tabular-nums; }
     <button role="tab" data-sub="awg" aria-selected="true">AWG Wire</button>
     <button role="tab" data-sub="bat" aria-selected="false">Battery</button>
     <button role="tab" data-sub="pp" aria-selected="false">Frequency Error</button>
+    <button role="tab" data-sub="tr" aria-selected="false">Rise Time</button>
     <button role="tab" data-sub="cv" aria-selected="false">Conversions</button>
   </nav>
 <div class="subpanel active" id="sub-awg">
@@ -1657,6 +1658,33 @@ td.a-num, th.a-num { text-align: right; font-variant-numeric: tabular-nums; }
   </div>
 </div>
 
+
+<div class="subpanel" id="sub-tr">
+  <h2>Rise time and bandwidth</h2>
+  <p class="hint">Separate an instrument&rsquo;s own rise time from a measurement made with a known fast edge &mdash; or the other way round.</p>
+<div class="card">
+    <h3>Rise-time de-embedding</h3>
+    <div class="cardrow">
+    <div class="fields">
+      <div class="field"><label for="tr-dir">Solve for</label>
+        <select id="tr-dir"><option value="inst" selected>Instrument, from a known source</option><option value="sig">Signal, from a known instrument</option></select>
+      </div>
+      <div class="field"><label for="tr-conv">Convention</label>
+        <select id="tr-conv"><option value="c1090" selected>10&ndash;90 %</option><option value="c2080">20&ndash;80 %</option></select>
+      </div>
+      <div class="field"><label for="tr-shape">Instrument response</label>
+        <select id="tr-shape"><option value="flat" selected>Flat / DSP-corrected</option><option value="gauss">Gaussian</option><option value="pole">Single pole</option></select>
+      </div>
+      <div class="field"><label for="tr-known">Known rise time (s)</label><input id="tr-known" inputmode="decimal" placeholder="e.g. 30p"></div>
+      <div class="field"><label for="tr-meas">Measured rise time (s)</label><input id="tr-meas" inputmode="decimal" placeholder="e.g. 50p"></div>
+    </div>
+    <div class="diagram" id="tr-diagram"></div>
+    </div>
+    <dl class="results" id="tr-out"></dl>
+    <p class="note">Both figures must use the <b>same</b> convention, and fast-edge generators often do not say which they quote &mdash; the Leo Bodnar LBE-1320/1321/1322 are specified 30&nbsp;ps &plusmn;&nbsp;2&nbsp;ps typical, and their datasheet never states 10&ndash;90 or 20&ndash;80. That choice is yours, and getting it wrong changes the answer roughly twofold. Measure through a direct 50&nbsp;&Omega; SMA path rather than a probe, and remember the generator&rsquo;s output is DC-coupled and negative-going. <b>Explain</b> has the derivation, why the bandwidth constant is not 0.35, and why the error flatters a flat-response instrument.</p>
+    <button class="reset" data-reset="tr">Reset</button>
+  </div>
+</div>
 
 <div class="subpanel" id="sub-cv">
   <h2>Conversions</h2>
@@ -2082,6 +2110,178 @@ function calcNearest() {
   }
   render("nv-out", rows);
   drawNearest(target, p.below || p.exact, p.above || p.exact, series);
+}
+
+/* ---------- rise-time de-embedding ---------- */
+
+/* Everything in this card comes from one idea: a cascade of linear stages adds
+   the VARIANCES of its impulse responses, exactly. Rise time is proportional
+   to the standard deviation only for a Gaussian, so squaring and adding rise
+   times is exact for a Gaussian cascade and an approximation for anything
+   else. The card's job is to be honest about which case the user is in.
+
+   The constants and the error bands are computed in
+   docs/private/risetime_models.py, not quoted: that script builds each step
+   response by inverse FFT, validates against the single-pole, Gaussian and
+   brick-wall closed forms, and reproduces the all-Gaussian case as exact. */
+
+/* tr * f_3dB, by response shape and convention. The familiar 0.35 is the
+   single-pole 10-90 value and nothing more general. */
+const TR_SHAPE = {
+  gauss: { name: "Gaussian", k: { c1090: 0.3396, c2080: 0.2230 } },
+  pole: { name: "single pole", k: { c1090: 0.3497, c2080: 0.2206 } },
+  flat: { name: "flat / DSP-corrected", k: { c1090: 0.4595, c2080: 0.3160 } }
+};
+
+/* Error in the DE-EMBEDDED answer, as a percentage, against r = known/measured.
+   Two numbers per point because the flat case is a band: an 8th-order
+   Butterworth reproduces the 0.46 constant modern scopes are quoted at but
+   overshoots more than a real instrument, so it is the pessimistic end and a
+   4th-order is the gentle one. The Gaussian row is identically zero, which is
+   the theory rather than a measurement. */
+const TR_ERR = {
+  c1090: {
+    gauss: [[0.33, 0, 0], [0.5, 0, 0], [0.8, 0, 0], [1, 0, 0]],
+    pole: [[0.33, 0.9, 0.9], [0.5, 1.9, 1.9], [0.8, 3.4, 3.4], [1, 4.4, 4.4]],
+    flat: [[0.33, -1.9, -2.3], [0.5, -4.2, -5.2], [0.8, -10.3, -13.0], [1, -15.7, -20.1]]
+  },
+  c2080: {
+    gauss: [[0.33, 0, 0], [0.5, 0, 0], [0.8, 0, 0], [1, 0, 0]],
+    pole: [[0.33, -2.0, -2.0], [0.5, -2.0, -2.0], [0.8, -0.4, -0.4], [1, 1.3, 1.3]],
+    flat: [[0.33, -1.9, -2.1], [0.5, -4.2, -4.9], [0.8, -10.0, -12.2], [1, -15.0, -18.6]]
+  }
+};
+
+/* Linear interpolation along r, anchored at zero error for r = 0 because a
+   vanishing source contributes no model error whatever its shape. */
+function trModelErr(conv, shape, r) {
+  const tab = TR_ERR[conv][shape];
+  let prev = [0, 0, 0];
+  for (let i = 0; i < tab.length; i++) {
+    const pt = tab[i];
+    if (r <= pt[0]) {
+      const f = (r - prev[0]) / (pt[0] - prev[0]);
+      return [prev[1] + f * (pt[1] - prev[1]), prev[2] + f * (pt[2] - prev[2])];
+    }
+    prev = pt;
+  }
+  return [prev[1], prev[2]];           // beyond the table, hold the last point
+}
+
+/* The right triangle IS the calculation: the known edge and the instrument are
+   the legs, the measurement is the hypotenuse. Drawn to scale, it also shows
+   why the subtraction goes soft - as the known edge approaches the
+   measurement the triangle collapses onto its base, and the leg being solved
+   for becomes a difference of two nearly equal things. */
+function drawRise(known, meas, out, knownLabel, outLabel) {
+  /* the right margin carries the vertical leg's label, so it is the wide one */
+  const W = 330, H = 178, ML = 52, MB = 44, MT = 30, MR = 86;
+  const scale = Math.min((W - ML - MR) / meas, (H - MT - MB) / meas);
+  const bx = ML, by = H - MB;
+  const ax = bx + known * scale, ay = by - out * scale;
+  const g = ['<svg class="schem" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + " " + H
+    + '" role="img" aria-label="Right triangle: the known edge and the instrument are the legs, '
+    + 'the measured rise time is the hypotenuse">'];
+  g.push('<path class="wire" d="M' + bx + " " + by + " L" + ax.toFixed(1) + " " + by
+    + " L" + ax.toFixed(1) + " " + ay.toFixed(1) + ' Z"/>');
+  /* the right-angle tick, drawn only when there is room for it */
+  if (known * scale > 14 && out * scale > 14) {
+    g.push('<path class="wire" d="M' + (ax - 10).toFixed(1) + " " + by + " V" + (by - 10)
+      + " H" + ax.toFixed(1) + '"/>');
+  }
+  g.push('<text x="' + ((bx + ax) / 2).toFixed(1) + '" y="' + (by + 17)
+    + '" text-anchor="middle">' + knownLabel + "</text>");
+  g.push('<text x="' + (ax + 7).toFixed(1) + '" y="' + ((by + ay) / 2 + 4).toFixed(1)
+    + '">' + outLabel + "</text>");
+  g.push('<text x="' + ((bx + ax) / 2 - 7).toFixed(1) + '" y="' + ((by + ay) / 2 - 7).toFixed(1)
+    + '" text-anchor="end">measured</text>');
+  g.push("</svg>");
+  document.getElementById("tr-diagram").innerHTML = g.join("")
+    + '<p class="key">Drawn to scale. The legs add in quadrature to the hypotenuse, so a known '
+    + "edge close to the measurement leaves almost no triangle to solve.</p>";
+}
+
+function calcRise() {
+  const dir = document.getElementById("tr-dir").value;
+  const conv = document.getElementById("tr-conv").value;
+  const shape = document.getElementById("tr-shape").value;
+  const known = val("tr-known"), meas = val("tr-meas");
+  const diag = document.getElementById("tr-diagram");
+  const toInst = dir === "inst";
+  const knownName = toInst ? "source" : "instrument";
+  const outName = toInst ? "Instrument" : "Signal";
+
+  if (!isFinite(known) || !isFinite(meas)) {
+    diag.innerHTML = "";
+    render("tr-out", (isFinite(known) || isFinite(meas))
+      ? [["", "Give both the known " + knownName + " rise time and the measured one.", ""]] : []);
+    return;
+  }
+  if (known <= 0 || meas <= 0) {
+    diag.innerHTML = "";
+    render("tr-out", [["", "Rise times must be greater than zero.", "err"]]); return;
+  }
+  if (meas <= known) {
+    diag.innerHTML = "";
+    render("tr-out", [["", "The measurement must be slower than the known edge \u2014 the "
+      + "cascade cannot be faster than one of its own stages. Equal values mean the "
+      + knownName + " is doing all the slowing and nothing can be deduced.", "err"]]);
+    return;
+  }
+
+  const out = Math.sqrt(meas * meas - known * known);
+  const r = known / meas;
+  const amp = 1 / (1 - r * r);
+  const ampK = r * r / (1 - r * r);
+  const sh = TR_SHAPE[shape];
+  const k = sh.k[conv];
+  const err = trModelErr(conv, shape, r);
+  const convName = conv === "c1090" ? "10\u201390 %" : "20\u201380 %";
+
+  const rows = [];
+  rows.push([outName + " rise time", "", "grp"]);
+  rows.push(["Deduced", fmt(out, "s") + " at " + convName]);
+  rows.push(["Bandwidth, " + k.toFixed(4) + " / t<sub>r</sub>", fmt(k / out, "Hz")
+    + " \u2014 the " + sh.name + " constant"]);
+
+  rows.push(["How much to trust it", "", "grp"]);
+  rows.push(["Known over measured", r.toFixed(3)]);
+  rows.push(["Measurement error \u00d7", amp.toFixed(2) + "\u00d7, and the "
+    + knownName + " spec \u00d7 " + ampK.toFixed(2)]);
+
+  /* the model-error band, expressed as where the answer probably really sits */
+  const lo = out / (1 + Math.max(err[0], err[1]) / 100);
+  const hi = out / (1 + Math.min(err[0], err[1]) / 100);
+  if (Math.abs(err[0]) < 0.05 && Math.abs(err[1]) < 0.05) {
+    rows.push(["Model error", "none \u2014 quadrature subtraction is exact for a Gaussian cascade"]);
+  } else {
+    /* only the flat case carries a band, because only it is bracketed between
+       two Butterworth orders; a single figure must not be printed as a range
+       with both ends the same */
+    const band = err[0] === err[1] ? err[0].toFixed(1) + " %"
+      : err[0].toFixed(1) + " to " + err[1].toFixed(1) + " %";
+    const a = Math.min(lo, hi), b = Math.max(lo, hi);
+    rows.push(["Model error at this shape", band + ", so the true value is nearer "
+      + (Math.abs(b - a) < a * 0.005 ? fmt((a + b) / 2, "s")
+         : fmt(a, "s") + " to " + fmt(b, "s"))]);
+  }
+
+  if (r >= 0.8) {
+    rows.push(["", "The known edge is " + (r * 100).toFixed(0) + " % of the measurement. This is "
+      + "past the point where the answer means much: the measurement error is amplified "
+      + amp.toFixed(1) + "\u00d7 and the model error is at its worst. Use a faster "
+      + knownName + ".", "err"]);
+  } else if (r >= 0.5) {
+    rows.push(["", "Getting soft. Below about 0.5 the amplification and the model error are both "
+      + "small; above it they grow quickly and in the same direction.", "warn"]);
+  }
+  if (shape === "flat" && r >= 0.33) {
+    rows.push(["", "A flat response overshoots, which carries the edge through the upper "
+      + "threshold early and makes the measurement read fast \u2014 so this answer flatters the "
+      + "instrument. That is the one direction a verification wants to avoid.", "warn"]);
+  }
+  render("tr-out", rows);
+  drawRise(known, meas, out, knownName, outName.toLowerCase());
 }
 
 /* ---------- Ohm's law ---------- */
@@ -5685,6 +5885,10 @@ const HELP = {
     "title": "Nearest standard value",
     "body": "<p>The E-series are a geometric ladder, not a list of round numbers. A series of n values per decade is defined by</p><span class=\"eq\">value<sub>k</sub> = 10<sup>k/n</sup>, &nbsp; k = 0 \u2026 n\u22121</span><p>to three significant figures for E48, E96 and E192, and to two for E12 and E24. Because the ladder is geometric the <i>fractional</i> step is constant, so a series is as coarse at 10 \u03a9 as at 1 M\u03a9 \u2014 about 21.2 % for E12, 10.1 % for E24, 4.9 % for E48, 2.4 % for E96 and 1.2 % for E192. Half a step is the worst you can be from a target, which is 1.2 % for E96 and 5.0 % for E24 on the ideal ladder.</p><p><b>The two nearest values are always the pair that brackets the target.</b> On a sorted ladder nothing outside that pair can be closer, so there is no case where the two closest values sit on the same side.</p><p><b>E12 and E24 are not the ladder rounded off, and their steps are uneven.</b> Against 10<sup>k/n</sup> to two significant figures, 5 of E12's 12 values and 8 of E24's 24 differ, and they all sit in the same stretch: E24 lists 2.7, 3.0, 3.3, 3.6, 3.9, 4.3 and 4.7 where the ladder gives 2.6, 2.9, 3.2, 3.5, 3.8, 4.2 and 4.6, each nudged up by 2 to 4 %. The two series predate the standard and were tidied into familiar numbers. The practical consequence is that the half-step figure above is optimistic for them \u2014 E24's largest gap is 2.4 to 2.7, a 12.5 % jump, so the real worst case is <b>7.4 %</b> rather than 5 %, and E12's is 11.8 % rather than 10.6 %. From E48 on, the three-significant-figure rounding of 10<sup>k/n</sup> is followed exactly with no exceptions, the steps are even, and E96's worst case is 1.5 %. That exactness is why this card generates E192 rather than storing 192 transcribed numbers.</p><p><b>The series is not the tolerance.</b> E96 is conventionally stocked as 1 % parts and E24 as 5 %, but the two are independent: 0.1 % parts are made on the E96 grid, and the step between values is what limits how close you can get to a target, while the tolerance is how far the part you receive sits from its own marking. Both matter and they add.</p><p><b>When no single value is close enough</b>, two in series or parallel will almost always do better than moving to a finer series, and will usually be cheaper and more available than an E192 part. Two E24 resistors in series reach any value to well under 1 %. The cost is board area, a second part number, and the two tolerances adding.</p>"
   },
+  "tr": {
+    "title": "Rise time, bandwidth and de-embedding",
+    "body": "<p>A cascade of linear stages convolves their impulse responses, and convolution adds <i>variances</i> exactly:</p><span class=\"eq\">\u03c3\u00b2(total) = \u03c3\u00b2(1) + \u03c3\u00b2(2) + \u2026</span><p>To turn that into a statement about rise time you need rise time to be proportional to \u03c3. For a Gaussian it is \u2014 the step response is an error function, and t<sub>r</sub>(10\u201390) = 2\u00b7sqrt(2)\u00b7erf\u207b\u00b9(0.8)\u00b7\u03c3 = 2.5631\u03c3 \u2014 so squaring and adding rise times is the same statement as adding variances. Rearranged, that is what this card does:</p><span class=\"eq\">t(unknown) = sqrt( t\u00b2(measured) \u2212 t\u00b2(known) )</span><p><b>It is exact only for a Gaussian cascade.</b> For any other shape the variances still add, but rise time is no longer proportional to \u03c3, so the rise-time form is an approximation. Tektronix says this outright: the equations &ldquo;apply to an oscilloscope with an exact Gaussian response&rdquo;. NIST goes further and notes the resulting systematic uncertainty is typically unknown in any given measurement.</p><p><b>The bandwidth constant is not 0.35.</b> That figure is the single-pole RC value at 10\u201390 and nothing more general. Computed from each shape&rsquo;s own step response: single pole 0.3497, Gaussian 0.3396, and a flat, steeply rolled-off response 0.4595 \u2014 which is the 0.45 that modern scope vendors quote. At 20\u201380 they become 0.2206, 0.2230 and 0.3160. Pick the shape that matches the instrument, not the constant you remember.</p><p><b>The error has a sign, and it matters more than its size.</b> For a Gaussian or single-pole instrument the de-embedded answer comes out slightly slow \u2014 the instrument looks a little worse than it is, which is the safe direction. For a flat, DSP-corrected response it comes out fast, by up to 20 % when the known edge approaches the measurement. A flat response overshoots, the overshoot carries the edge through the upper threshold early, and the measurement therefore reads faster than variance addition predicts. A method whose error flatters the instrument is the one you cannot use to verify that instrument.</p><p><b>The subtraction is ill-conditioned</b> independently of any of that. With r the known rise time over the measured one, a fractional error in the measurement is amplified by 1/(1\u2212r\u00b2) and one in the known edge by r\u00b2/(1\u2212r\u00b2). At r = 0.33 those are 1.12 and 0.12; at r = 0.9 they are 5.3 and 4.3. This is the real content of the old advice to use a source three to five times faster than the instrument.</p><p><b>Mind the convention.</b> 10\u201390 and 20\u201380 are not interchangeable and their ratio is shape-dependent \u2014 1.52 for a Gaussian, 1.59 for a single pole, 1.41 for a brick wall \u2014 so there is no single number to convert with. Both figures you enter must use the same one. Fast-edge generators often do not say which they quote; the Leo Bodnar datasheet, for one, never states it, and assuming wrong can change the answer twofold.</p>"
+  },
   "led": {
     "title": "LED series resistor",
     "body": "<p>The resistor takes whatever the supply has left after the LED's forward drop, at the current you want:</p><span class=\"eq\">R = (V<sub>supply</sub> − V<sub>f</sub>) / I<sub>f</sub> &nbsp;&nbsp; P<sub>R</sub> = (V<sub>supply</sub> − V<sub>f</sub>) · I<sub>f</sub></span><p><b>Why this only sets the current approximately.</b> V<sub>f</sub> is not a constant. It varies part to part, it falls about 2 mV/°C as the die warms, and it rises with current. Differentiating the expression above gives the sensitivity:</p><span class=\"eq\">ΔI/I = −ΔV<sub>f</sub> / (V<sub>supply</sub> − V<sub>f</sub>)</span><p>So the headroom across the resistor is what buys you regulation. Driving a 3.2 V white LED from 3.3 V leaves 0.1 V, and a 100 mV shift in V<sub>f</sub> then swings the current by 100 %. From 12 V the same shift costs about 1 %. If the headroom has to be small, use a current-source driver rather than a resistor.</p><p><b>Do not parallel LEDs on one resistor.</b> The lowest-V<sub>f</sub> device takes most of the current, heats, drops further, and takes more still. One resistor per LED, or one driver channel per string.</p>"
@@ -6888,6 +7092,7 @@ const CALCS = {
   s11: { calc: calcS11, inputs: ["s11-z0","s11-db","s11-lin","s11-ph","s11-f"] },
   wl:  { calc: calcWave, inputs: ["wl-f","wl-tr","wl-eeff","wl-period","wl-div"] },
   xc:  { calc: calcXtal, inputs: ["xc-cl","xc-c1","xc-c2","xc-cs"] },
+  tr: { calc: calcRise, inputs: ["tr-dir","tr-conv","tr-shape","tr-known","tr-meas"] },
   pp:  { calc: calcPPM, inputs: ["pp-f","pp-ppm","pp-df"] },
   awg: { calc: calcAWG, inputs: ["awg-n","awg-len","awg-return","awg-i","awg-temp","awg-vsupply"] },
   nb:  { calc: function () { render("nb-out", []); }, inputs: ["nb-dec","nb-hex","nb-bin","nb-oct"] },

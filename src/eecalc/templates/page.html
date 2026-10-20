@@ -1020,6 +1020,7 @@
     <button role="tab" data-sub="awg" aria-selected="true">AWG Wire</button>
     <button role="tab" data-sub="bat" aria-selected="false">Battery</button>
     <button role="tab" data-sub="pp" aria-selected="false">Frequency Error</button>
+    <button role="tab" data-sub="tr" aria-selected="false">Rise Time</button>
     <button role="tab" data-sub="cv" aria-selected="false">Conversions</button>
   </nav>
 <div class="subpanel active" id="sub-awg">
@@ -1145,6 +1146,33 @@
   </div>
 </div>
 
+
+<div class="subpanel" id="sub-tr">
+  <h2>Rise time and bandwidth</h2>
+  <p class="hint">Separate an instrument&rsquo;s own rise time from a measurement made with a known fast edge &mdash; or the other way round.</p>
+<div class="card">
+    <h3>Rise-time de-embedding</h3>
+    <div class="cardrow">
+    <div class="fields">
+      <div class="field"><label for="tr-dir">Solve for</label>
+        <select id="tr-dir"><option value="inst" selected>Instrument, from a known source</option><option value="sig">Signal, from a known instrument</option></select>
+      </div>
+      <div class="field"><label for="tr-conv">Convention</label>
+        <select id="tr-conv"><option value="c1090" selected>10&ndash;90 %</option><option value="c2080">20&ndash;80 %</option></select>
+      </div>
+      <div class="field"><label for="tr-shape">Instrument response</label>
+        <select id="tr-shape"><option value="flat" selected>Flat / DSP-corrected</option><option value="gauss">Gaussian</option><option value="pole">Single pole</option></select>
+      </div>
+      <div class="field"><label for="tr-known">Known rise time (s)</label><input id="tr-known" inputmode="decimal" placeholder="e.g. 30p"></div>
+      <div class="field"><label for="tr-meas">Measured rise time (s)</label><input id="tr-meas" inputmode="decimal" placeholder="e.g. 50p"></div>
+    </div>
+    <div class="diagram" id="tr-diagram"></div>
+    </div>
+    <dl class="results" id="tr-out"></dl>
+    <p class="note">Both figures must use the <b>same</b> convention, and fast-edge generators often do not say which they quote &mdash; the Leo Bodnar LBE-1320/1321/1322 are specified 30&nbsp;ps &plusmn;&nbsp;2&nbsp;ps typical, and their datasheet never states 10&ndash;90 or 20&ndash;80. That choice is yours, and getting it wrong changes the answer roughly twofold. Measure through a direct 50&nbsp;&Omega; SMA path rather than a probe, and remember the generator&rsquo;s output is DC-coupled and negative-going. <b>Explain</b> has the derivation, why the bandwidth constant is not 0.35, and why the error flatters a flat-response instrument.</p>
+    <button class="reset" data-reset="tr">Reset</button>
+  </div>
+</div>
 
 <div class="subpanel" id="sub-cv">
   <h2>Conversions</h2>
