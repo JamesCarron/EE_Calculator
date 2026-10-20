@@ -634,12 +634,90 @@ you know it was measured, and treat round figures that divide exactly into 0.35 
 &ldquo;20&nbsp;MHz, FULL&rdquo; with no filter named. So 0.350000 identifies the convention Rigol
 used to generate the figure, not the shape of the real response.</p>
 
-<p>What little field data exists points the other way. Measurements posted on EEVblog of DHO800 and
-DHO900 units put the behaviour nearer 0.45 &mdash; a steeper, flatter response than the spec
-implies. That is forum-grade evidence from units with the bandwidth limit unlocked, not a
-measurement anyone should rely on, but it is the only independent data found and it disagrees with
-the datasheet&rsquo;s arithmetic. For a sub-GHz instrument the truth is likely between the two, and
-nothing in the vendor&rsquo;s documentation settles it.</p>
+<h3>So it was measured</h3>
+
+<p>A DHO924S, single channel at 1.25&nbsp;GSa/s, fed from a Leo Bodnar 30&nbsp;ps pulser through a
+direct 50&nbsp;&Omega; SMA path. One thousand measurements of each quantity:</p>
+
+<div class="a-table-wrap">
+<table>
+<thead><tr><th>Measured</th><th class="num">mean</th><th class="num">sd</th><th class="num">sd / sqrt(1000)</th></tr></thead>
+<tbody>
+<tr><td>Fall time, 10&ndash;90 %</td><td class="num">1.5531 ns</td><td class="num">23.27 ps</td><td class="num">0.74 ps</td></tr>
+<tr><td>Rise time, 10&ndash;90 %</td><td class="num">1.6502 ns</td><td class="num">16.80 ps</td><td class="num">0.53 ps</td></tr>
+<tr><td>Overshoot</td><td class="num">4.8 %</td><td class="num">0.4 %</td><td class="num">0.013 %</td></tr>
+</tbody>
+</table>
+</div>
+
+<p class="src">Single channel, so the sampler runs at its full 1.25&nbsp;GSa/s &mdash; 800&nbsp;ps
+between points, five times oversampled against a 250&nbsp;MHz bandwidth, so sinc reconstruction of
+the edge is sound.</p>
+
+<p><b>The source is irrelevant here, and that is worth seeing.</b> At <i>r</i> = 0.019 the
+subtraction moves the answer by three tenths of a picosecond, and the amplification factors of
+section 6 are 1.0004 and 0.0004. Substituting 25&nbsp;ps or 35&nbsp;ps for the pulser changes the
+result by 0.2&nbsp;ps. Everything this document warns about concerns the other end of the scale;
+measured like this, the instrument&rsquo;s rise time simply <i>is</i> the reading.</p>
+
+<p><b>Neither edge reaches the datasheet&rsquo;s 1.4&nbsp;ns</b>, the fall being 10.9&nbsp;% slower
+and the rise 17.9&nbsp;%. That is unsurprising given the figure is arithmetic rather than
+measurement.</p>
+
+<p><b>The two edges differ by 97.1&nbsp;ps</b>, which at these standard errors is a hundred
+standard deviations &mdash; real, not noise. A linear time-invariant system has identical rise and
+fall step responses, so something here is not. The most likely cause is not the instrument at all
+but the source: the pulser&rsquo;s own aberrations are asymmetric, 4&nbsp;% overshoot against
+10&nbsp;% undershoot, and the scope derives its 10&nbsp;% and 90&nbsp;% thresholds from a top and
+base estimated off that settled waveform. An asymmetric settle moves the thresholds differently on
+the two edges. Whatever the cause, it sets a floor on what this method can resolve: the two edges
+of the same signal disagree by 6&nbsp;%, which is larger than most of the effects discussed above.</p>
+
+<h3>What the overshoot does and does not settle</h3>
+
+<p>Overshoot of 4.8&nbsp;% is decisive about the <i>family</i> of the response. It rules out a
+Gaussian or Bessel instrument, which overshoot by under 1&nbsp;%, and equally rules out the steep
+Butterworth-4-and-above shapes that stand in for an aggressively DSP-corrected design, which
+overshoot by 11&nbsp;% to 16&nbsp;%. The response is mildly shaped, and in particular <b>0.45 is
+the wrong constant for this instrument</b> &mdash; that constant belongs to a response that would
+have rung three times harder than this one does.</p>
+
+<p>It does not, however, pin the bandwidth, and the reason is worth understanding:</p>
+
+<div class="a-table-wrap">
+<table>
+<thead><tr><th>Response</th><th class="num">overshoot</th><th class="num">k</th><th class="num">BW from the rise</th><th class="num">from the fall</th></tr></thead>
+<tbody>
+<tr><td>Gaussian</td><td class="num">0.0 %</td><td class="num">0.3396</td><td class="num">206 MHz</td><td class="num">219 MHz</td></tr>
+<tr><td>Butterworth-2</td><td class="num">4.3 %</td><td class="num">0.3419</td><td class="num">207 MHz</td><td class="num">220 MHz</td></tr>
+<tr><td>Single pole + sqrt-f loss</td><td class="num">0.0 %</td><td class="num">0.3935</td><td class="num">238 MHz</td><td class="num">253 MHz</td></tr>
+<tr><td>Loss-dominated rolloff</td><td class="num">0.0 %</td><td class="num">0.4860</td><td class="num">295 MHz</td><td class="num">313 MHz</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="a-note a-note-warning">
+<p class="a-note-title">Low overshoot does not imply a low bandwidth constant</p>
+<p>A gradual, loss-dominated rolloff &mdash; the sqrt(<i>f</i>) shape that skin effect and
+dielectric loss produce &mdash; has <b>no overshoot at all and a constant near 0.49</b>. It reaches
+its &minus;3&nbsp;dB point far out in frequency while attenuating steadily well below it, which
+slows the edge without ringing it. So shapes consistent with a few per cent of overshoot span
+<i>k</i> from 0.34 to 0.49, and the implied bandwidth spans roughly <b>207 to 310&nbsp;MHz</b>.
+The 250&nbsp;MHz specification sits comfortably inside that, and the measurement neither confirms
+nor refutes it.</p>
+</div>
+
+<p>What remains is <b>preshoot</b>. A minimum-phase analogue front end has none; a linear-phase
+DSP-corrected one rings symmetrically about the edge and shows it. That would separate the
+mildly-peaked analogue reading near 210&ndash;220&nbsp;MHz from the corrected-flat reading near
+280&nbsp;MHz. Beyond that, no step measurement will do it: the honest way to a bandwidth figure is
+to sweep a sine across the band and find the &minus;3&nbsp;dB point, or to take an FFT of the
+pulser&rsquo;s own harmonic comb and read the rolloff off the envelope directly.</p>
+
+<p>Which is the thesis of this document, arrived at the hard way on real hardware. The edge is
+measured to a fraction of a picosecond and the overshoot to a tenth of a per cent, and the
+bandwidth is still only known to within 50&nbsp;%, because <b>a step response does not contain the
+shape of the response that produced it</b>.</p>
 
 <h2>4. How wrong is it?</h2>
 
@@ -821,8 +899,11 @@ vendor.</li>
 hence the computation in section 4.</li>
 <li>Whether noise inflates or deflates a measured rise time, and the size of any sin(x)/x
 interpolation bias.</li>
-<li>The actual response shape of the Rigol DHO900 series. The datasheet figure is arithmetic rather
-than measurement, no vendor statement exists, and the only independent data is forum-grade.</li>
+<li>The Rigol DHO924S&rsquo;s bandwidth. Its edge and overshoot were measured here, but shapes
+consistent with that overshoot span a constant of 0.34 to 0.49, so the figure is bounded only to
+roughly 207&ndash;310&nbsp;MHz. Preshoot would narrow it; a frequency sweep would settle it.</li>
+<li>Why the measured rise and fall of the same signal differ by 6&nbsp;%. The source&rsquo;s
+asymmetric overshoot and undershoot are the likeliest explanation, but this was not confirmed.</li>
 </ul>
 
 <p class="a-footer">Figures in sections 3 and 4 are reproducible with
